@@ -651,10 +651,10 @@ const gameSongs = Array.isArray(old.songs) && old.songs.length >= 24 ? old.songs
 const order = Array.isArray(old.order) && old.order.length === gameSongs.length
   ? old.order
   : shuffledIndexes(gameSongs.length);
-const played=Array.isArray(old.played)?old.played:[];if(played.length>=order.length)return;
+const played=Array.isArray(old.played)?old.played:[];if(!order.some(i => gameSongs[i] && !played.includes(gameSongs[i])))return;
 return {
   ...old,
-  played: [...played, gameSongs[order[played.length]]],
+  played: [...played, order.map(i => gameSongs[i]).find(song => song && !played.includes(song))],
   order,
   round,
   updatedAt: Date.now()
