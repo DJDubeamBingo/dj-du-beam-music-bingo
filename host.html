@@ -738,13 +738,13 @@ async function readVDJFile() {
     if (data.source !== 'VirtualDJ' ||
         !data.song || !data.eventId) return;
 
-    if (data.eventId !== vdjLastEvent) {
+    $('autoSyncStatus').textContent = '● Connected'; $('autoSyncStatus').style.color = '#22c55e'; if (data.eventId !== vdjLastEvent) {
       vdjLastEvent = data.eventId;
       $('autoSyncLastSong').textContent = data.song;
     }
   } catch (error) {
     $('autoSyncLastSong').textContent =
-      'Waiting for readable song data...';
+      'Waiting for readable song data...'; $('autoSyncStatus').textContent = '● Connection interrupted'; $('autoSyncStatus').style.color = '#ff5555';
   } finally {
     vdjReading = false;
   }
@@ -756,7 +756,7 @@ $('autoSyncConnect').addEventListener('click', async () => {
     vdjTimer = null;
     vdjFileHandle = null;
     $('autoSyncConnect').textContent = 'CONNECT VIRTUALDJ';
-    $('autoSyncLastSong').textContent = 'Disconnected';
+    $('autoSyncLastSong').textContent = 'Disconnected'; $('autoSyncStatus').textContent = '● Disconnected'; $('autoSyncStatus').style.color = '#ff5555';
     return;
   }
 
