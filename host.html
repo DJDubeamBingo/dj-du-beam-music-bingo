@@ -723,14 +723,39 @@ $('songSelector').addEventListener('change', () => {
 const playerURL=new URL(location.href);playerURL.pathname=playerURL.pathname.replace(/host\.html$/,'index.html');playerURL.search='';playerURL.hash='';$('joinUrl').value=playerURL.href;
 if(!config||!Array.isArray(songs)||!songs.length){loginStatus('Missing Firebase config or songs list. Check config.js and songs.js.',true);$('loginBtn').disabled=true}else{try{const app=initializeApp(config);auth=getAuth(app);db=getDatabase(app);$('total').textContent=songs.length;onAuthStateChanged(auth,connect,error=>loginStatus('Authentication error: '+error.message,true))}catch(error){loginStatus('Firebase setup failed: '+error.message,true);$('loginBtn').disabled=true}}
 
+
 let vdjFileHandle = null;
 let vdjTimer = null;
 let vdjReading = false;
+let vdjArmedAt = 0;
+let vdjRound = null;
+let vdjSession = null;
+let vdjContext = null;
+
+const VDJ_AUTO_ENABLED = false;
 
 function vdjStatus(message, color) {
   $('autoSyncStatus').textContent = message;
   $('autoSyncStatus').style.color = color;
 }
+
+function vdjNormalize(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function vdjResetArm() {
+  vdjArmedAt = Date.now();
+  vdjRound = null;
+  vdjContext = null;
+}
+
+$('autoSyncMode').addEventListener('change', vdjResetArm);
+$('autoSyncDelay').addEventListener('change', vdjResetArm);
+$('newBtn').addEventListener('click', vdjResetArm);
+$('signOutBtn')?.addEventListener('click', vdjResetArm);
 
 async function readVDJFile() {
   if (!vdjFileHandle || vdjReading) return;
@@ -745,17 +770,25 @@ async function readVDJFile() {
     if (handle !== vdjFileHandle) return;
 
     if (
-      data.version !== 6 ||
+      data.version !== 7 ||
       data.source !== 'VirtualDJ' ||
-      !Array.isArray(data.decks)
+      !data.sessionId ||
+      !Array.isArray(data.decks) ||
+      !Array.isArray(data.recent)
     ) {
+      vdjResetArm();
       vdjStatus('● Incompatible sync file', '#ff5555');
       return;
     }
 
     const age = Date.now() - Number(data.timestamp);
 
-    if (!Number.isFinite(age) || age > 5000 || age < -5000) {
+    if (
+      !Number.isFinite(age) ||
+      age > 5000 ||
+      age < -5000
+    ) {
+      vdjResetArm();
       vdjStatus('● Connection stale', '#ff5555');
       $('autoSyncLastSong').textContent =
         'Waiting for fresh VirtualDJ data...';
@@ -763,27 +796,112 @@ async function readVDJFile() {
     }
 
     if (data.connected !== true) {
+      vdjResetArm();
       vdjStatus('● VirtualDJ disconnected', '#ff5555');
-      $('autoSyncLastSong').textContent =
-        'Waiting for VirtualDJ...';
       return;
     }
 
+    if (vdjSession !== data.sessionId) {
+      vdjSession = data.sessionId;
+      vdjResetArm();
+    }
+
     const delay = Number($('autoSyncDelay').value);
-    const decks = data.decks.filter(deck =>
+    const mode = $('autoSyncMode').value;
+    const round = Number(currentState?.round);
+    const user = auth.currentUser;
+
+    const gameSongs =
+      Array.isArray(currentState?.songs) &&
+      currentState.songs.length >= 24
+        ? currentState.songs
+        : songs;
+
+    const context = JSON.stringify([
+      user?.uid || '',
+      round,
+      mode,
+      delay,
+      gameSongs
+    ]);
+
+    if (vdjContext !== context) {
+      vdjContext = context;
+      vdjRound = round;
+      vdjArmedAt = Date.now();
+    }
+
+    const active = data.decks.filter(deck =>
       deck.song &&
       deck.eventId &&
       Number.isFinite(Number(deck.playbackSeconds))
     );
 
-    if (!decks.length) {
-      vdjStatus('● Connected - Idle', '#22c55e');
-      $('autoSyncLastSong').textContent =
-        'Waiting for audible playlist songs...';
-      return;
+    const played = Array.isArray(currentState?.played)
+      ? currentState.played
+      : [];
+
+    const records = new Map();
+
+    for (const record of [...data.recent, ...active]) {
+      if (!record.eventId || !record.song) continue;
+
+      const previous = records.get(record.eventId);
+
+      if (
+        !previous ||
+        Number(record.playbackSeconds) >=
+        Number(previous.playbackSeconds)
+      ) {
+        records.set(record.eventId, record);
+      }
     }
 
-    const display = decks.map(deck => {
+    const candidates = [];
+
+    for (const record of records.values()) {
+
+      const seconds = Number(record.playbackSeconds);
+      const started = Number(record.startedAt);
+      const recorded = Number(record.timestamp);
+      const recordAge = Date.now() - recorded;
+
+      if (
+        !Number.isFinite(seconds) ||
+        !Number.isFinite(started) ||
+        !Number.isFinite(recorded) ||
+        started < vdjArmedAt ||
+        recorded < started ||
+        recordAge > 120000 ||
+        recordAge < -5000 ||
+        record.verifiedPlayback !== true ||
+        seconds < delay
+      ) continue;
+
+      const matches = gameSongs.filter(song =>
+        vdjNormalize(song) === vdjNormalize(record.song)
+      );
+
+      if (matches.length !== 1) continue;
+
+      const song = matches[0];
+
+      if (played.some(item =>
+        vdjNormalize(item) === vdjNormalize(song)
+      )) continue;
+
+      candidates.push({
+        song,
+        started,
+        qualifiedAt: started + delay * 1000
+      });
+    }
+
+    candidates.sort((a, b) =>
+      a.qualifiedAt - b.qualifiedAt
+    );
+
+    const display = active.map(deck => {
       const seconds = Number(deck.playbackSeconds);
 
       const ready =
@@ -793,27 +911,85 @@ async function readVDJFile() {
       return `Deck ${deck.deck}: ${deck.song} (${seconds}/${delay}s) ${ready ? '✓ READY' : 'WAITING'}`;
     });
 
-    $('autoSyncLastSong').textContent =
-      display.join(' | ');
+    if (data.recent.length) {
+      display.push(
+        `Recent history: ${data.recent.length}`
+      );
+    }
 
-    const ready = decks.some(deck =>
-      deck.verifiedPlayback === true &&
-      Number(deck.playbackSeconds) >= delay
+    if (candidates.length) {
+      display.push(
+        `Eligible songs: ${candidates.length}`
+      );
+    }
+
+    $('autoSyncLastSong').textContent =
+      display.join(' | ') ||
+      'Waiting for audible playlist songs...';
+
+    if (mode !== 'auto') {
+      vdjStatus('● Connected - Manual mode', '#22c55e');
+      return;
+    }
+
+    if (
+      !user ||
+      user.isAnonymous ||
+      !currentState ||
+      !Number.isFinite(round)
+    ) {
+      vdjStatus('● Waiting for active game', '#f6c84c');
+      return;
+    }
+
+    if (!VDJ_AUTO_ENABLED) {
+      vdjStatus(
+        candidates.length
+          ? '● Eligible playback - Test mode'
+          : '● Connected - Test mode',
+        '#22c55e'
+      );
+      return;
+    }
+
+    if (!candidates.length) {
+      vdjStatus(
+        '● Auto Sync armed - Waiting for eligible song',
+        '#22c55e'
+      );
+      return;
+    }
+
+    const candidate = candidates[0];
+
+    if (
+      handle !== vdjFileHandle ||
+      $('autoSyncMode').value !== 'auto' ||
+      Number(currentState?.round) !== vdjRound ||
+      Number($('autoSyncDelay').value) !== delay ||
+      candidate.started < vdjArmedAt ||
+      auth.currentUser?.uid !== user.uid ||
+      busy
+    ) return;
+
+    const marked = await markAutoSong(
+      candidate.song,
+      round
     );
 
-    if ($('autoSyncMode').value !== 'auto') {
-      vdjStatus('● Connected - Manual mode', '#22c55e');
-    } else if (ready) {
-      vdjStatus('● Verified - Monitor only', '#22c55e');
-    } else {
-      vdjStatus('● Waiting for verified playback', '#f6c84c');
+    if (marked && handle === vdjFileHandle) {
+      vdjStatus(
+        '● Automatically marked: ' + candidate.song,
+        '#22c55e'
+      );
     }
 
   } catch (error) {
     if (handle === vdjFileHandle) {
-      vdjStatus('● Reading sync file - Retrying', '#f6c84c');
-      $('autoSyncLastSong').textContent =
-        'Waiting for readable playback data...';
+      vdjStatus(
+        '● Reading sync file - Retrying',
+        '#f6c84c'
+      );
     }
   } finally {
     vdjReading = false;
@@ -827,6 +1003,9 @@ $('autoSyncConnect').addEventListener('click', async () => {
 
     vdjTimer = null;
     vdjFileHandle = null;
+    vdjSession = null;
+
+    vdjResetArm();
 
     $('autoSyncConnect').textContent =
       'CONNECT VIRTUALDJ';
@@ -848,7 +1027,7 @@ $('autoSyncConnect').addEventListener('click', async () => {
     const [handle] = await window.showOpenFilePicker({
       multiple: false,
       types: [{
-        description: 'VirtualDJ V6 Sync File',
+        description: 'VirtualDJ V7 Sync File',
         accept: {
           'application/json': ['.json']
         }
@@ -856,6 +1035,9 @@ $('autoSyncConnect').addEventListener('click', async () => {
     });
 
     vdjFileHandle = handle;
+    vdjSession = null;
+
+    vdjResetArm();
 
     $('autoSyncConnect').textContent =
       'DISCONNECT VIRTUALDJ';
