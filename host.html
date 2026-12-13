@@ -22,7 +22,7 @@
 <div id="dashboard" class="hide"><section class="panel"><div class="bigcode" id="gameCode">DUBEAM-01</div><p class="sub">Game <span id="roundNumber">1</span> • Throwback R&amp;B + Hip-Hop</p><p class="small">Permanent code and join link. Press NEXT SONG after playing that track in VirtualDJ.</p><div class="row"><button id="nextBtn" type="button">▶ NEXT SONG</button><button id="newBtn" class="secondary" type="button">✦ NEW GAME</button><button id="logoutBtn" class="secondary" type="button">SIGN OUT</button></div><div class="host-note" id="syncStatus" role="status"></div></section>
 
 
-<section class="panel" id="accessPanel">
+<section class="panel" id="autoSyncPanel">   <h2 style="color:#f6c84c">     🎧 VIRTUALDJ AUTO SYNC   </h2>    <p id="autoSyncStatus" style="color:#ff5555">     ● Disconnected   </p>    <label>Song Control Mode</label>   <select class="host-field" id="autoSyncMode" disabled>     <option value="manual">MANUAL MODE</option>     <option value="auto">AUTOMATIC MODE</option>   </select>    <label>Minimum Playback Time</label>   <select class="host-field" id="autoSyncDelay" disabled>     <option value="10">10 seconds</option>     <option value="15">15 seconds</option>     <option value="20">20 seconds</option>     <option value="30" selected>30 seconds</option>     <option value="45">45 seconds</option>     <option value="60">60 seconds</option>   </select>    <label>Last Detected Song</label>   <p id="autoSyncLastSong">Waiting for VirtualDJ...</p>    <button id="autoSyncConnect" type="button" disabled>     CONNECT VIRTUALDJ   </button> </section>  <section class="panel" id="accessPanel">
 
   <h2 style="color:#f6c84c">
     🔐 GAME ACCESS CONTROL
