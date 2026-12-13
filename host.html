@@ -738,9 +738,9 @@ async function readVDJFile() {
     if (data.source !== 'VirtualDJ' ||
         !data.song || !data.eventId) return;
 
-    $('autoSyncStatus').textContent = '● Connected'; $('autoSyncStatus').style.color = '#22c55e'; if (data.eventId !== vdjLastEvent) {
+    $('autoSyncStatus').textContent = '● Connected'; $('autoSyncStatus').style.color = '#22c55e'; if ($('autoSyncMode').value === 'auto' && (data.verifiedPlayback !== true || !(Number(data.playbackSeconds) >= Number($('autoSyncDelay').value)))) {   $('autoSyncStatus').textContent = '● Waiting for verified playback';   $('autoSyncStatus').style.color = '#f6c84c'; } if (data.eventId !== vdjLastEvent) {
       vdjLastEvent = data.eventId;
-      $('autoSyncLastSong').textContent = data.song;
+      $('autoSyncLastSong').textContent = data.song;  if ($('autoSyncMode').value === 'auto') {   if (data.verifiedPlayback !== true ||       !(Number(data.playbackSeconds) >= Number($('autoSyncDelay').value))) {     $('autoSyncStatus').textContent = '● Waiting for verified playback';     $('autoSyncStatus').style.color = '#f6c84c';   } }
     }
   } catch (error) {
     $('autoSyncLastSong').textContent =
