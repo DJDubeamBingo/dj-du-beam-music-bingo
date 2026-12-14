@@ -755,7 +755,7 @@ function vdjResetArm() {
 $('autoSyncMode').addEventListener('change', vdjResetArm);
 $('autoSyncDelay').addEventListener('change', vdjResetArm);
 $('newBtn').addEventListener('click', vdjResetArm);
-$('signOutBtn')?.addEventListener('click', vdjResetArm);
+$('logoutBtn').addEventListener('click', vdjResetArm);
 
 async function readVDJFile() {
   if (!vdjFileHandle || vdjReading) return;
@@ -764,8 +764,12 @@ async function readVDJFile() {
   const handle = vdjFileHandle;
 
   try {
-    const file = await handle.getFile();
-    const data = JSON.parse(await file.text());
+    const response = await fetch('http://127.0.0.1:8765/nowplaying.json', {
+      cache: 'no-store', credentials: 'omit', redirect: 'error',
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!response.ok) throw new Error('Bridge HTTP ' + response.status);
+    const data = await response.json();
 
     if (handle !== vdjFileHandle) return;
 
@@ -777,7 +781,7 @@ async function readVDJFile() {
       !Array.isArray(data.recent)
     ) {
       vdjResetArm();
-      vdjStatus('● Incompatible sync file', '#ff5555');
+      vdjStatus('● Incompatible bridge data', '#ff5555');
       return;
     }
 
@@ -986,8 +990,9 @@ async function readVDJFile() {
 
   } catch (error) {
     if (handle === vdjFileHandle) {
+      vdjResetArm();
       vdjStatus(
-        '● Reading sync file - Retrying',
+        '● Local bridge unavailable - Retrying',
         '#f6c84c'
       );
     }
@@ -1019,22 +1024,7 @@ $('autoSyncConnect').addEventListener('click', async () => {
   }
 
   try {
-    if (!window.showOpenFilePicker) {
-      alert('Please use Microsoft Edge or Google Chrome.');
-      return;
-    }
-
-    const [handle] = await window.showOpenFilePicker({
-      multiple: false,
-      types: [{
-        description: 'VirtualDJ V7 Sync File',
-        accept: {
-          'application/json': ['.json']
-        }
-      }]
-    });
-
-    vdjFileHandle = handle;
+    vdjFileHandle = {}; // Unique connection token; no file picker.
     vdjSession = null;
 
     vdjResetArm();
@@ -1042,6 +1032,7 @@ $('autoSyncConnect').addEventListener('click', async () => {
     $('autoSyncConnect').textContent =
       'DISCONNECT VIRTUALDJ';
 
+    vdjStatus('● Connecting to local bridge...', '#f6c84c');
     vdjTimer = setInterval(readVDJFile, 1000);
 
     await readVDJFile();
